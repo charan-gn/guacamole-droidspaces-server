@@ -1,9 +1,11 @@
 # Task List — OnePlus 7 Pro (guacamole) LineageOS + DroidSpaces Server
 
 Legend: `[ ]` todo · `[~]` in progress/blocked · `[x]` done.
-Tags: `[phone]` needs device connected; `[remote]` can be done without phone.
+Tags: `[phone]` needs device connected; `[remote]` can be done without phone; `[ci]` GitHub Actions compile job.
 
 > Planning only for now. Do not start flash tasks until Phase 0 is complete.
+> **No screen on the phone:** everything must run through **one headless script**
+> over USB/ADB/fastboot/EDL/scrcpy/SSH. Any compilation runs on **GitHub Actions**.
 
 ## Phase 0 — Triage and safety gate
 
@@ -23,11 +25,17 @@ Tags: `[phone]` needs device connected; `[remote]` can be done without phone.
 - [x] `[remote]` User chose full wipe of current phone contents, Magisk v30.7,
       no GApps, Tailscale remote access, optional rclone only for Google
       storage (2026-12-25).
-- [ ] `[remote]` Confirm safety guardrails and never-touch list in any flash
+- [x] `[remote]` User chose to **keep LineageOS 17.1** and use **GameHub**
+      (`com.xiaoji.egggame`) for PC games; ArmadaOS port dropped (2026-12-25).
+- [x] `[remote]` User requires **one headless script for everything** (phone has
+      no screen) and **GitHub Actions for any compilation** (2026-12-25).
+- [ ] `[remote]` Confirm safety guardrails and never-touch list in the single
       script (`frp`, `devinfo`, `sec`, `ssd`, `keystore`, `misc`; `userdata`
       wiped only as part of the confirmed clean rebuild).
-- [ ] `[remote]` Confirm external USB-C display + keyboard/mouse or OTG hub is
-      available as headless fallback.
+- [ ] `[remote]` Confirm headless-only path for every step: USB/ADB/fastboot/EDL
+      by default, **scrcpy** virtual display for any GUI step (GameHub setup,
+      first-boot wizard); external USB-C display + keyboard/mouse only as
+      optional fallback.
 - [x] `[remote]` Clean EDL reset chosen (`guacamole_21_O.07_190512_unlocked.zip`,
       OOS 9.5.3) followed by OOS 10.3.x firmware, based on user's clean-slate
       request and LOS 17.1 Android 10 requirement.
@@ -35,8 +43,9 @@ Tags: `[phone]` needs device connected; `[remote]` can be done without phone.
 ### Phase 0 acceptance
 - Device state is documented and backed up enough to recover from a bootloop.
 - Clean wipe is explicitly authorized; no unknown partition is written.
+- No step requires touching the phone's broken screen.
 
-## Phase 1 — Artifact acquisition (no phone needed)
+## Phase 1 — Artifact acquisition, single script, CI compile (no phone needed)
 
 - [x] `[remote]` Choose LineageOS 17.1 (Android 10) as the primary target:
       matches `guacamole-droidspaces-kernel` (LOS 17.1 kernel tree).
@@ -48,17 +57,25 @@ Tags: `[phone]` needs device connected; `[remote]` can be done without phone.
 - [~] `[remote]` Acquire official LineageOS 17.1 `guacamole` signed ROM zip
       (archive.org item `lineageos20210217`, build `20210214`,
       776,323,255 bytes) and verify SHA256 + signed ZIP cert.
-- [ ] `[remote]` Fallback: build `lineage-17.1-*-guacamole-signed.zip` from
-      LineageOS 17.1 source in CI/container if archived artifact fails checks.
+- [ci] `[remote]` Fallback: add GitHub Actions workflow to build
+      `lineage-17.1-*-guacamole-signed.zip` from LineageOS 17.1 source if the
+      archived artifact fails checksum/signature checks; document runner
+      disk/time needs.
 - [~] `[remote]` Acquire matching LineageOS 17.1 recovery image
       (`lineage-17.1-20210214-recovery-guacamole.img`, 100,663,296 bytes) and
       verify SHA256.
 - [x] `[remote]` Download kernel release `v1.0` artifacts:
       `AnyKernel3-guacamole.zip`, `ndk-boot.img`, `Image.gz-dtb` to
       `~/guacamole-work/kernel/` (SHA256 computed; see manifest).
-- [ ] `[remote]` Decide: use release v1.0 kernel, or rebuild latest `main`
-      (June 10 commits add extra DroidSpaces flags) using NDK Clang `r416183b`
-      + GCC 4.9 and publish a new release.
+- [ci] `[remote]` Add **GitHub Actions workflow** in this repo to compile the
+      latest custom kernel from `charan-gn/guacamole-droidspaces-kernel` `main`
+      with NDK Clang `r416183b` + GCC 4.9 (or reuse the kernel repo's working
+      `.github/workflows/build.yml`), package `Image.gz-dtb` into
+      `AnyKernel3-guacamole.zip` + build `ndk-boot.img`, and upload artifacts
+      with `SHA256SUMS`. No local kernel compilation.
+- [ ] `[remote]` Decide: use release v1.0 kernel as-is, or trigger the GitHub
+      Actions workflow to rebuild latest `main` (June 10 commits add extra
+      DroidSpaces flags) and publish a new `v1.1` release with the CI artifacts.
 - [x] `[remote]` Root choice: **Magisk v30.7** (user decision); download/verify
       from kernel repo is staged
       (SHA256 `e0d32d2123532860f97123d927b1bb86c4e08e6fd8a48bfc6b5bee0afae9ebd5`).
@@ -70,36 +87,80 @@ Tags: `[phone]` needs device connected; `[remote]` can be done without phone.
       SourceForge `oneplus-7pro-downgrade` into `~/guacamole-work/oos9/`. This is
       the clean wipe/reset step; NOT the LOS 17.1 firmware base.
 - [x] `[remote]` **No GApps** (user decision, 2026-12-25) — clean LineageOS 17.1,
-      do not install MindTheGapps/OpenGApps.
-- [ ] `[remote]` Stage all artifacts in `~/guacamole-work/` with a `SHA256SUMS`
-      manifest and record paths in this repo.
-- [ ] `[remote]` Prepare slot-aware flash/sideload scripts with `--dry-run`,
-      checksum verification, and explicit confirmations.
+      do not install MindTheGapps/OpenGApps; sideload GameHub APK separately.
+- [ ] `[remote]` Write **ONE headless orchestrator script** (`guacamole.sh`) at
+      repo root as the single entry point for all phases:
+      - detects device mode automatically (adb / fastboot / recovery / EDL)
+      - subcommands/steps: `stage`, `build-kernel` (triggers GitHub Actions,
+        waits, downloads + hashes artifacts), `backup`, `flash-oos9`,
+        `flash-oos10`, `flash-lineage`, `kernel-magisk`, `verify`, `provision`,
+        `gamehub`, `all`
+      - flags: `--dry-run`, `--yes`/explicit confirmations before wipe/format,
+        `--from`/`--only` to resume, logs to `~/guacamole-work/logs/`, state
+        file, never-touch partition guardrails
+      - non-interactive from laptop; no touchscreen/on-device input required
+      - secrets (Tailscale auth key, Wi-Fi credentials) from env/args only,
+        never written to git
+- [ ] `[remote]` Script step `stage`: download/verify OOS 9 zip, LOS 17.1
+      ROM/recovery, kernel/Magisk/vbmeta, OOS 10 firmware, GameHub APK; generate
+      and verify `~/guacamole-work/SHA256SUMS`.
+- [ ] `[remote]` Script step `backup`: pull current `boot_a/b`, `dtbo_a/b`,
+      `vbmeta_a/b`, GPT/partition table and props (slot, unlock, battery) via
+      fastboot/EDL; store blobs outside git with hash manifest.
+- [ ] `[remote]` Script step `flash-oos9`: extract OPS automatically
+      (`opscrypto.py decrypt`), use verified OOS 9 firehose programmer
+      (`~/pmedl-work/oos9-loader/prog_firehose_ddr.elf`), flash both slots via
+      EDL, skip `frp`, `devinfo`, `sec`, `ssd`, `keystore`, `misc`; wipe
+      userdata only after confirmation.
+- [ ] `[remote]` Script step `flash-oos10`: fastboot flash the full OOS 10.3.5
+      image set from `~/external/home-backup/root-firmware/` to both slots, wipe
+      userdata/metadata for the clean Android 10 base after confirmation.
+- [ ] `[remote]` Script step `flash-lineage`: flash LOS 17.1 recovery, boot into
+      recovery without screen touches, format data, `adb sideload` the ROM,
+      wait for `sys.boot_completed=1`.
+- [ ] `[remote]` Script step `kernel-magisk`: install kernel via AnyKernel3 in
+      recovery or flash boot to both slots, `--disable-verity
+      --disable-verification` vbmeta, install Magisk, verify boot + config +
+      hardware; rollback path on bootloop.
+- [ ] `[remote]` Script step `provision`: headless post-boot setup over ADB/SSH
+      (wireless ADB, scrcpy helper, DroidSpaces + Debian 13 rootfs, Tailscale,
+      SSH keys, base tools, Navidrome/Jellyfin/code-server/AdGuard Home as
+      chosen, GameHub APK sideload).
+- [ ] `[remote]` Script step `verify`: collect `getprop`, `uname -a`, kernel
+      config flags, dmesg/logcat, service/health checks; write `STATUS.md` and
+      hashes into repo.
+- [ ] `[remote]` Test script without phone: `bash -n`, ShellCheck if available,
+      full `--dry-run` walkthrough, checksum/manifest verification.
 
 ### Phase 1 acceptance
 - `lineage-17.1` ROM, matching recovery, custom kernel, Magisk, OOS 9 reset
   package, and OOS 10 firmware base are present and hashed locally.
+- One headless script exists and passes `--dry-run`; all compilation is done by
+  GitHub Actions and downloaded artifacts are checksum-verified.
 - Choice of release vs rebuilt kernel is recorded with reason.
 
 ## Phase 1b — Clean reset (OOS 9.5.3) then OOS 10 firmware base
 
 Order is deliberate: OOS 9.5.3 clears old data/firmware state; OOS 10.3.5 then
-provides the Android 10 firmware LOS 17.1 requires.
+provides the Android 10 firmware LOS 17.1 requires. All steps run from the
+single script.
 
-- [ ] `[phone]` Verify device is `guacamole` (not `guacamoleb`), bootloader
-      unlocked, battery adequate, and current EDL/fastboot mode visible.
+- [ ] `[phone]` Script verifies device is `guacamole` (not `guacamoleb`),
+      bootloader unlocked, battery adequate, and current EDL/fastboot mode
+      visible.
 - [ ] `[phone]` **Confirm immediately before wipe** that all existing Android
       data may be destroyed (user requested clean slate on 2026-12-25).
-- [ ] `[phone]` Back up current partition table/GPT and boot-chain hashes if
-      reachable; at minimum record current slot/OS/firmware.
-- [ ] `[phone]` Clean EDL/MSM flash OOS 9.5.3 global (`guacamole_21_O.07_190512_unlocked.zip`)
-      with never-touch guardrails (`frp`, `devinfo`, `sec`, `ssd`, `keystore`,
-      `misc`; `userdata` wiped only as part of the approved clean reset).
-- [ ] `[phone]` Let OOS 9 boot/verify if useful, then flash full OOS 10.3.5
-      fastboot images (`~/external/home-backup/root-firmware/`) to both slots
-      as needed, wiping userdata again for a clean Android 10 base.
-- [ ] `[phone]` Verify OOS 10 boots or at least fastboot/recovery is reachable;
-      record build `10.3.5.GM21AA` / Android 10 before proceeding.
+- [ ] `[phone]` Script backs up current partition table/GPT and boot-chain
+      hashes if reachable; at minimum records current slot/OS/firmware.
+- [ ] `[phone]` Script clean EDL/MSM flashes OOS 9.5.3 global
+      (`guacamole_21_O.07_190512_unlocked.zip`) with never-touch guardrails
+      (`frp`, `devinfo`, `sec`, `ssd`, `keystore`, `misc`; `userdata` wiped only
+      as part of the approved clean reset).
+- [ ] `[phone]` Script lets OOS 9 boot/verify if useful, then flashes full OOS
+      10.3.5 fastboot images (`~/external/home-backup/root-firmware/`) to both
+      slots as needed, wiping userdata again for a clean Android 10 base.
+- [ ] `[phone]` Script verifies OOS 10 boots or at least fastboot/recovery is
+      reachable; records build `10.3.5.GM21AA` / Android 10 before proceeding.
 
 ### Phase 1b acceptance
 - Phone is on clean OOS 10.3.x firmware (Android 10) after the OOS 9.5.3 reset.
@@ -107,22 +168,22 @@ provides the Android 10 firmware LOS 17.1 requires.
 
 ## Phase 2 — Flash LineageOS 17.1 and first boot
 
-- [ ] `[phone]` Reboot into fastboot or recovery; confirm host sees device.
-- [ ] `[phone]` Check `fastboot getvar unlocked` (must be yes), current slot,
-      and battery; confirm checksummed artifacts match device codename.
-- [ ] `[phone]` Ensure stock boot/recovery backups exist before writing.
-- [ ] `[phone]` Flash LineageOS 17.1 following official install steps
-      (dtbo/recovery/vbmeta as needed, format data, sideload ROM). No GApps.
-      User already authorized the full wipe on 2026-12-25; reconfirm immediately
-      before formatting.
-- [ ] `[phone]` Boot to system; verify headless:
+- [ ] `[phone]` Script reboots into fastboot/recovery; confirms host sees device.
+- [ ] `[phone]` Script checks `fastboot getvar unlocked` (must be yes), current
+      slot, and battery; confirms checksummed artifacts match device codename.
+- [ ] `[phone]` Script ensures stock boot/recovery backups exist before writing.
+- [ ] `[phone]` Script flashes LineageOS 17.1 following official install steps
+      (recovery/boot, dtbo/vbmeta as needed, format data, sideload ROM). No
+      GApps. User already authorized full wipe on 2026-12-25; reconfirm
+      immediately before formatting.
+- [ ] `[phone]` Script boots to system and verifies headless:
       - `adb devices` shows `device`
       - `getprop sys.boot_completed` == `1`
       - `getprop ro.build.display.id` and `uname -a` recorded
 - [ ] `[phone]` Capture baseline logcat/dmesg; confirm stock kernel boots before
       flashing custom kernel.
 - [ ] `[phone]` Enable ADB over network if useful; authorize workstation;
-      document any external-display steps needed.
+      confirm no step needs the broken screen (`scrcpy` covers GUI-only steps).
 
 ### Phase 2 acceptance
 - LineageOS 17.1 boots to completed boot and accepts ADB commands.
@@ -130,17 +191,20 @@ provides the Android 10 firmware LOS 17.1 requires.
 
 ## Phase 3 — Custom kernel + Magisk + verification
 
-- [ ] `[phone]` Optional safe test with `fastboot boot` on a compatible
-      boot image; do not flash boot partitions during the first test.
-- [ ] `[phone]` Flash/sideload `AnyKernel3-guacamole.zip` via Lineage recovery
-      (or flash custom boot image to both slots per `GUIDE.md`); confirm
-      AnyKernel3 detects `guacamole`/`guacamoleb` and writes both slots.
-- [ ] `[phone]` Install Magisk (patch boot or flash zip) and reboot.
-- [ ] `[phone]` Verify boot after custom kernel:
+- [ ] `[phone]` Optional safe test with `fastboot boot` on a compatible boot
+      image; do not flash boot partitions during the first test.
+- [ ] `[phone]` Script flashes/sideloads `AnyKernel3-guacamole.zip` via Lineage
+      recovery (or flashes custom boot image to both slots per `GUIDE.md`);
+      confirms AnyKernel3 detects `guacamole`/`guacamoleb` and writes both slots.
+- [ ] `[phone]` Script installs Magisk (patch boot or flash zip) and reboots.
+- [ ] `[ci]` When rebuilding kernel, compile it on GitHub Actions (workflow in
+      this repo / kernel repo), download and hash the artifact, and update the
+      AnyKernel3 zip; never compile on the laptop or phone.
+- [ ] `[phone]` Script verifies boot after custom kernel:
       - `adb shell getprop sys.boot_completed` == `1`
       - `adb shell uname -a` shows expected custom kernel version
       - no boot animation hang over 2–3 minutes
-- [ ] `[phone]` Verify kernel config flags from `/proc/config.gz` or
+- [ ] `[phone]` Script verifies kernel config flags from `/proc/config.gz` or
       `extract-ikconfig`:
       - `CONFIG_NAMESPACES=y`
       - `CONFIG_PID_NS=y`, `CONFIG_IPC_NS=y`, `CONFIG_UTS_NS=y`
@@ -149,11 +213,11 @@ provides the Android 10 firmware LOS 17.1 requires.
       - `CONFIG_CGROUP_DEVICE=y`, `CONFIG_CGROUP_PIDS=y`
       - `CONFIG_NF_TABLES=y`, `CONFIG_NETFILTER_XT_TARGET_MASQUERADE=y`
       - `CONFIG_ANDROID_PARANOID_NETWORK` unset
-- [ ] `[phone]` Verify hardware under custom kernel: Wi-Fi, ADB, storage, audio,
-      Bluetooth, USB; capture dmesg errors.
-- [ ] `[phone]` Failure branch: if bootloop, restore stock `boot` to both slots,
-      recover logs, diagnose vendor modules/DTB/toolchain/config; do not wipe
-      data unless required and confirmed.
+- [ ] `[phone]` Script verifies hardware under custom kernel: Wi-Fi, ADB,
+      storage, audio, Bluetooth, USB; captures dmesg errors.
+- [ ] `[phone]` Failure branch: if bootloop, script restores stock `boot` to both
+      slots, recovers logs, diagnoses vendor modules/DTB/toolchain/config; does
+      not wipe data unless required and confirmed.
 - [ ] `[remote]` Write `STATUS.md` with working versions, hashes, exact flash
       sequence, and known issues.
 
@@ -163,17 +227,17 @@ provides the Android 10 firmware LOS 17.1 requires.
 
 ## Phase 4 — DroidSpaces runtime and remote access
 
-- [ ] `[phone]` Install DroidSpaces app/CLI (from `charan-gn/Droidspaces-OSS`
-      or official build); verify root prompt/access works.
-- [ ] `[phone]` Deploy Debian 13 rootfs container with systemd, host networking,
-      and persistent storage.
+- [ ] `[phone]` Script installs DroidSpaces app/CLI (from
+      `charan-gn/Droidspaces-OSS` or official build); verifies root prompt/access.
+- [ ] `[phone]` Script deploys Debian 13 rootfs container with systemd, host
+      networking, and persistent storage.
 - [ ] `[phone]` Configure container hostname, key-based SSH, `openssh-server`,
       and disable password login.
 - [ ] `[phone]` Enable DroidSpaces daemon/autostart so the container starts at
       boot before unlock.
-- [ ] `[phone]` Set up remote access with **Tailscale** (chosen): join the
-      phone to the user's tailnet, enable `tailscaled`, record Tailscale IP and
-      hostname; keep LAN SSH as local fallback.
+- [ ] `[phone]` Set up remote access with **Tailscale** (chosen): join the phone
+      to the user's tailnet (auth key via env/argument), enable `tailscaled`,
+      record Tailscale IP and hostname; keep LAN SSH as local fallback.
 - [ ] `[phone]` Set up X11 forwarding: `ssh -X` over Tailscale/LAN or ADB reverse
       + `socat` bridge to laptop XWayland; test a GUI app; update
       `~/scripts/droidconnect.sh`.
@@ -209,9 +273,37 @@ provides the Android 10 firmware LOS 17.1 requires.
       than public port-forwards.
 
 ### Phase 5 acceptance
-- Navidrome, Jellyfin, rclone mount, code-server, and AdGuard Home all survive
-  reboot and are reachable over LAN/Tailscale as intended.
+- Navidrome, Jellyfin, rclone mount (if chosen), code-server, and AdGuard Home
+  all survive reboot and are reachable over LAN/Tailscale as intended.
 - No service is exposed publicly without authentication.
+
+## Phase 5b — GameHub on LineageOS 17.1 (no GApps)
+
+User chose GameHub (`com.xiaoji.egggame`) for PC/Steam games on LineageOS 17.1
+instead of porting ArmadaOS. No Play Store/GApps: sideload the APK and drive GUI
+setup through `scrcpy`.
+
+- [x] `[remote]` User chose keep LineageOS 17.1 + **GameHub**, dropping the
+      ArmadaOS port (2026-12-25).
+- [ ] `[remote]` Acquire trusted arm64 GameHub APK (APKMirror/APKPure/official),
+      verify signature/hash; confirm a version supports **Android 10** (LOS
+      17.1). Record fallback older version if latest requires newer Android.
+- [ ] `[remote]` Script step `gamehub`: `adb install -r` GameHub APK and grant
+      storage/media permissions; no Google login/Play Services required.
+- [ ] `[phone]` Set up `scrcpy` on laptop (USB + wireless ADB) for virtual
+      display, keyboard/mouse, and controller input; verify GameHub is fully
+      usable without the phone's broken screen.
+- [ ] `[phone]` Configure GameHub runtime (Wine/Box64/DXVK/VKD3D/Turnip Adreno
+      640 drivers as offered); watch Android 10 compatibility.
+- [ ] `[phone]` Load/verify user-owned game(s) in GameHub; launch over scrcpy;
+      document storage/container path, graphics/controller settings, and known
+      issues (e.g. native-Vulkan/Mali notes may not apply to Adreno).
+- [ ] `[phone]` Check thermals/battery/performance while gaming and confirm
+      server services + Tailscale stay healthy.
+
+### Phase 5b acceptance
+- GameHub installs and launches a game on LineageOS 17.1 without GApps.
+- GameHub is controllable from the laptop via `scrcpy`; configuration documented.
 
 ## Phase 6 — Reliability, backups, automation
 
@@ -223,11 +315,17 @@ provides the Android 10 firmware LOS 17.1 requires.
       disk/battery temperature checks.
 - [ ] `[remote]` Write recovery runbook: bootloop, lost ADB, no display,
       reflashing stock/base, restoring custom kernel.
+- [ ] `[remote]` Single script is resumable/idempotent per phase and can recover
+      from bootloop/lost ADB using only EDL/fastboot/ADB instructions.
 - [ ] `[phone]` Full reboot test and power-loss test; verify all services and SSH
       come back.
+- [ ] `[phone]` End-to-end test: run the single script from clean OOS 9 state to
+      provisioned server + GameHub; archive logs and final `STATUS.md`.
 
 ### Phase 6 acceptance
 - Recovery steps documented; backups tested; headless reboot is reliable.
+- Script realistically covers the entire build from OOS 9 reset to provisioned
+  server + GameHub.
 
 ## Phase 7 — Experimental options (only after Phases 0–6 are stable)
 
@@ -238,6 +336,8 @@ provides the Android 10 firmware LOS 17.1 requires.
       support; if ever pursued, scope kernel + Adreno 640/Mesa + OpenABL port.
 - [ ] Decide final platform (Android + DroidSpaces vs mainline Linux) from
       measured stability and hardware support.
+- [x] ArmadaOS port on `guacamole` dropped by user (keep LineageOS 17.1 +
+      GameHub) (2026-12-25).
 
 ## Done / decisions already made
 
@@ -259,11 +359,20 @@ provides the Android 10 firmware LOS 17.1 requires.
       `~/guacamole-work/`.
 - [x] User decisions recorded: full wipe, Magisk v30.7, no GApps, Tailscale
       remote access, rclone optional for Google storage only (2026-12-25).
+- [x] User decisions recorded: keep LineageOS 17.1 + GameHub (no ArmadaOS), one
+      headless script for everything because phone has no screen, GitHub Actions
+      for any compilation (2026-12-25).
+- [x] Confirmed kernel repo already has GitHub Actions workflow
+      `.github/workflows/build.yml`; last successful runs on 2026-06-01.
 
 ## Open decision tasks
 
 - [ ] Confirm the required OOS 10.3.x firmware step between clean OOS 9 and
       LineageOS 17.1 (LOS 17.1 does not support OOS 9 firmware).
+- [ ] GameHub APK source preference (APKMirror / APKPure / official) and which
+      user-owned game to test first; whether Steam login inside GameHub/Wine is
+      needed.
 - [ ] Decide whether to use Google cloud storage via rclone, or skip it entirely.
-- [ ] Provide the Tailscale account/tailnet the phone should join.
+- [ ] Provide the Tailscale account/tailnet (or auth key method) the phone should
+      join.
 - [ ] Optional LAN fallback: decide DHCP reservation/static IP or mDNS.
