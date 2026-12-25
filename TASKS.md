@@ -260,10 +260,10 @@ provides the Android 10 firmware LOS 17.1 requires.
 - [x] User decisions recorded: full wipe, Magisk v30.7, no GApps, Tailscale
       remote access, rclone optional for Google storage only (2026-12-25).
 
-## Open questions
+## Open decision tasks
 
-- Acknowledge the OOS 10.3.x firmware step is required after the clean OOS 9
-  flash (LOS 17.1 does not support OOS 9 firmware).
-- Do you want Google cloud storage via rclone, or skip it entirely?
-- If using Tailscale: which Tailscale account/tailnet should the phone join?
-- Optional LAN fallback: DHCP reservation/static IP or mDNS?
+- [ ] Confirm the required OOS 10.3.x firmware step between clean OOS 9 and
+      LineageOS 17.1 (LOS 17.1 does not support OOS 9 firmware).
+- [ ] Decide whether to use Google cloud storage via rclone, or skip it entirely.
+- [ ] Provide the Tailscale account/tailnet the phone should join.
+- [ ] Optional LAN fallback: decide DHCP reservation/static IP or mDNS.
