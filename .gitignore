@@ -1,0 +1,6 @@
+# Local work artifacts (ROMs, boot images, logs, checksums)
+work/
+artifacts/
+*.img
+*.zip
+*.log
