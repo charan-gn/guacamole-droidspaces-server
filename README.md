@@ -73,8 +73,20 @@ The clean path is therefore:
   (ADB/fastboot/EDL) + `scrcpy` on the laptop; external USB-C DP display +
   keyboard/mouse is optional fallback only.
 - USB: **not connected** at last check (no adb/fastboot/EDL device visible).
-- Nothing flashed in this phase; **no script or CI workflow written yet**
-  (user asked to only add these todos and stop for the day, 2026-12-25).
+- Nothing flashed in this phase (phone not connected).
+- Initial single headless script `guacamole.sh` added at repo root: steps
+  `stage`, `build-kernel`, `backup`, `flash-oos9`, `flash-oos10`,
+  `flash-lineage`, `kernel-magisk`, `verify`, `provision`, `gamehub`, `all`,
+  plus `detect`. `bash -n` and full `--dry-run all` pass without a phone.
+  `provision` currently automates wireless ADB + optional DroidSpaces APK
+  install and expects `PROVISION_HOOK` for the Debian 13 rootfs, Tailscale,
+  SSH, and server services until Phase 4-5 work is done; all device-side flash
+  steps still need real-phone testing.
+- GitHub Actions kernel workflow added at `.github/workflows/build-kernel.yml`:
+  compiles the kernel repo ref with NDK Clang r416183b + GCC 4.9, repacks
+  `AnyKernel3-guacamole.zip` and `ndk-boot.img`, writes `SHA256SUMS`, and
+  uploads the `guacamole-kernel` artifact for `./guacamole.sh build-kernel` to
+  download. Not yet run from GitHub.
 - Clean OOS 9.5.3 global package and official LineageOS 17.1 `20210214`
   ROM/recovery are being staged under `~/guacamole-work/` (SHA256 manifest once
   downloads complete).
@@ -117,11 +129,10 @@ The clean path is therefore:
 - Custom kernel `v1.0` / Magisk staging: `~/guacamole-work/kernel/`,
   `~/guacamole-work/magisk/`
 
-## Headless single-script plan (todo, not written yet)
+## Headless single-script plan (initial version implemented in `guacamole.sh`)
 
 The phone has no screen, so the plan is **one headless script** at repo root
-(working name `guacamole.sh`, todo) as the only entry point for the whole
-rebuild. Planned steps:
+(`guacamole.sh`) as the only entry point for the whole rebuild. Planned steps:
 
 | Step | What it does |
 |---|---|
@@ -139,14 +150,35 @@ Flags: `--dry-run`, `--yes` (still requires explicit wipe/format confirmation),
 `--from` / `--only` to resume, logs in `~/guacamole-work/logs/`, state file,
 never-touch guardrails. Secrets come from env/args and are never committed.
 
-**GitHub Actions for compiling (todo):**
+Implementation notes (2026-12-25 initial version):
+- `kernel-magisk` patches `ndk-boot.img` **locally** with Magisk's own
+  `boot_patch.sh` + host-arch `magiskboot` from the Magisk zip, then flashes the
+  patched boot image + vbmeta to both slots over fastboot and auto-rolls back
+  stock boot/vbmeta backups on boot timeout. This avoids needing the Lineage
+  recovery menu on a screenless phone (guacamole keeps recovery in `boot`).
+- `flash-lineage` flashes recovery to `boot`, formats via `fastboot -w`, and
+  sideloads the ROM; it tries `adb reboot sideload` to enter sideload mode
+  headlessly. If Lineage recovery stays on its menu instead, set
+  `RECOVERY_SIDELOAD_HOOK` to a laptop script that selects
+  "Apply update -> Apply from ADB" (e.g. via scrcpy/key injection).
+- `provision` is partial: wireless ADB + optional `DROIDSPACES_APK` install;
+  set `PROVISION_HOOK` for the Debian 13 rootfs/Tailscale/SSH/services work
+  until Phase 4-5 is implemented in detail.
+- `stage` downloads from archive.org / SourceForge / kernel repo release URLs
+  (override with `*_URL` env vars if mirrors differ); `GAMEHUB_APK_URL` is
+  unset because the trusted APK source is still an open decision.
+
+**GitHub Actions for compiling (initial workflow added):**
 - Kernel repo already has a working `.github/workflows/build.yml` (NDK Clang
   `r416183b` + GCC 4.9; last successful runs 2026-06-01).
-- Add a workflow in this repo (or trigger the kernel repo workflow) to compile
-  latest `main`, package `AnyKernel3-guacamole.zip` + `ndk-boot.img`, and upload
-  artifacts with `SHA256SUMS`; the script downloads and verifies them.
-- Fallback workflow: build `lineage-17.1-*-guacamole-signed.zip` from LineageOS
-  17.1 source if the archived ROM/recovery fails checksum/signature checks.
+- Added `.github/workflows/build-kernel.yml` in this repo to compile a selected
+  `charan-gn/guacamole-droidspaces-kernel` ref against LineageOS 17.1,
+  package `AnyKernel3-guacamole.zip` + `ndk-boot.img` + `SHA256SUMS`, and upload
+  the `guacamole-kernel` artifact; `./guacamole.sh build-kernel` triggers it,
+  waits, downloads, and verifies it. Not yet run from GitHub.
+- Fallback ROM workflow: build `lineage-17.1-*-guacamole-signed.zip` from
+  LineageOS 17.1 source if the archived ROM/recovery fails checksum/signature
+  checks (not added yet).
 
 ## GameHub on LineageOS 17.1 (no GApps, todo)
 
@@ -264,12 +296,13 @@ Tags: `[phone]` needs device connected; `[remote]` can be done without phone; `[
 - [x] `[remote]` Download kernel release `v1.0` artifacts:
       `AnyKernel3-guacamole.zip`, `ndk-boot.img`, `Image.gz-dtb` to
       `~/guacamole-work/kernel/` (SHA256 computed; see manifest).
-- [ci] `[remote]` Add **GitHub Actions workflow** in this repo to compile the
+- [~] `[ci]` `[remote]` Add **GitHub Actions workflow** in this repo to compile the
       latest custom kernel from `charan-gn/guacamole-droidspaces-kernel` `main`
       with NDK Clang `r416183b` + GCC 4.9 (or reuse the kernel repo's working
       `.github/workflows/build.yml`), package `Image.gz-dtb` into
       `AnyKernel3-guacamole.zip` + build `ndk-boot.img`, and upload artifacts
-      with `SHA256SUMS`. No local kernel compilation.
+      with `SHA256SUMS`. No local kernel compilation. Added
+      `.github/workflows/build-kernel.yml`; first GitHub run not done yet.
 - [ ] `[remote]` Decide: use release v1.0 kernel as-is, or trigger the GitHub
       Actions workflow to rebuild latest `main` (June 10 commits add extra
       DroidSpaces flags) and publish a new `v1.1` release with the CI artifacts.
@@ -285,8 +318,10 @@ Tags: `[phone]` needs device connected; `[remote]` can be done without phone; `[
       the clean wipe/reset step; NOT the LOS 17.1 firmware base.
 - [x] `[remote]` **No GApps** (user decision, 2026-12-25) — clean LineageOS 17.1,
       do not install MindTheGapps/OpenGApps; sideload GameHub APK separately.
-- [ ] `[remote]` Write **ONE headless orchestrator script** (`guacamole.sh`) at
-      repo root as the single entry point for all phases:
+- [~] `[remote]` Write **ONE headless orchestrator script** (`guacamole.sh`) at
+      repo root as the single entry point for all phases: initial version written
+      2026-12-25; `bash -n` + `--dry-run all` pass; device tests and full
+      provision automation pending.
       - detects device mode automatically (adb / fastboot / recovery / EDL)
       - subcommands/steps: `stage`, `build-kernel` (triggers GitHub Actions,
         waits, downloads + hashes artifacts), `backup`, `flash-oos9`,
@@ -298,36 +333,47 @@ Tags: `[phone]` needs device connected; `[remote]` can be done without phone; `[
       - non-interactive from laptop; no touchscreen/on-device input required
       - secrets (Tailscale auth key, Wi-Fi credentials) from env/args only,
         never written to git
-- [ ] `[remote]` Script step `stage`: download/verify OOS 9 zip, LOS 17.1
+- [~] `[remote]` Script step `stage`: download/verify OOS 9 zip, LOS 17.1
       ROM/recovery, kernel/Magisk/vbmeta, OOS 10 firmware, GameHub APK; generate
-      and verify `~/guacamole-work/SHA256SUMS`.
-- [ ] `[remote]` Script step `backup`: pull current `boot_a/b`, `dtbo_a/b`,
+      and verify `~/guacamole-work/SHA256SUMS`. Implemented in `guacamole.sh`;
+      run on laptop with real artifacts to populate/verify the manifest.
+- [~] `[remote]` Script step `backup`: pull current `boot_a/b`, `dtbo_a/b`,
       `vbmeta_a/b`, GPT/partition table and props (slot, unlock, battery) via
-      fastboot/EDL; store blobs outside git with hash manifest.
-- [ ] `[remote]` Script step `flash-oos9`: extract OPS automatically
+      fastboot/EDL; store blobs outside git with hash manifest. Implemented
+      (adb root dd / EDL read / fastboot props); device test pending.
+- [~] `[remote]` Script step `flash-oos9`: extract OPS automatically
       (`opscrypto.py decrypt`), use verified OOS 9 firehose programmer
       (`~/pmedl-work/oos9-loader/prog_firehose_ddr.elf`), flash both slots via
       EDL, skip `frp`, `devinfo`, `sec`, `ssd`, `keystore`, `misc`; wipe
-      userdata only after confirmation.
-- [ ] `[remote]` Script step `flash-oos10`: fastboot flash the full OOS 10.3.5
+      userdata only after confirmation. Implemented; device test pending.
+- [~] `[remote]` Script step `flash-oos10`: fastboot flash the full OOS 10.3.5
       image set from `~/external/home-backup/root-firmware/` to both slots, wipe
       userdata/metadata for the clean Android 10 base after confirmation.
-- [ ] `[remote]` Script step `flash-lineage`: flash LOS 17.1 recovery, boot into
+      Implemented; device test pending.
+- [~] `[remote]` Script step `flash-lineage`: flash LOS 17.1 recovery, boot into
       recovery without screen touches, format data, `adb sideload` the ROM,
-      wait for `sys.boot_completed=1`.
-- [ ] `[remote]` Script step `kernel-magisk`: install kernel via AnyKernel3 in
+      wait for `sys.boot_completed=1`. Implemented with `fastboot -w` +
+      `adb reboot sideload` attempt and optional `RECOVERY_SIDELOAD_HOOK`;
+      device test pending.
+- [~] `[remote]` Script step `kernel-magisk`: install kernel via AnyKernel3 in
       recovery or flash boot to both slots, `--disable-verity
       --disable-verification` vbmeta, install Magisk, verify boot + config +
-      hardware; rollback path on bootloop.
-- [ ] `[remote]` Script step `provision`: headless post-boot setup over ADB/SSH
+      hardware; rollback path on bootloop. Implemented with local Magisk
+      `boot_patch.sh` patching of `ndk-boot.img` + fastboot flash + rollback;
+      device test pending.
+- [~] `[remote]` Script step `provision`: headless post-boot setup over ADB/SSH
       (wireless ADB, scrcpy helper, DroidSpaces + Debian 13 rootfs, Tailscale,
       SSH keys, base tools, Navidrome/Jellyfin/code-server/AdGuard Home as
-      chosen, GameHub APK sideload).
-- [ ] `[remote]` Script step `verify`: collect `getprop`, `uname -a`, kernel
+      chosen, GameHub APK sideload). Partial: wireless ADB + optional
+      `DROIDSPACES_APK` install + `PROVISION_HOOK`; container/services still
+      need implementation.
+- [~] `[remote]` Script step `verify`: collect `getprop`, `uname -a`, kernel
       config flags, dmesg/logcat, service/health checks; write `STATUS.md` and
-      hashes into repo.
-- [ ] `[remote]` Test script without phone: `bash -n`, ShellCheck if available,
-      full `--dry-run` walkthrough, checksum/manifest verification.
+      hashes into repo. Implemented; device test pending.
+- [~] `[remote]` Test script without phone: `bash -n`, ShellCheck if available,
+      full `--dry-run` walkthrough, checksum/manifest verification. `bash -n`
+      and `--dry-run all` pass; ShellCheck not installed; real-artifact
+      manifest/stage verification pending on laptop.
 
 ### Phase 1 acceptance
 - `lineage-17.1` ROM, matching recovery, custom kernel, Magisk, OOS 9 reset

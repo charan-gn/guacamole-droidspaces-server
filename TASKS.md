@@ -67,12 +67,13 @@ Tags: `[phone]` needs device connected; `[remote]` can be done without phone; `[
 - [x] `[remote]` Download kernel release `v1.0` artifacts:
       `AnyKernel3-guacamole.zip`, `ndk-boot.img`, `Image.gz-dtb` to
       `~/guacamole-work/kernel/` (SHA256 computed; see manifest).
-- [ci] `[remote]` Add **GitHub Actions workflow** in this repo to compile the
+- [~] `[ci]` `[remote]` Add **GitHub Actions workflow** in this repo to compile the
       latest custom kernel from `charan-gn/guacamole-droidspaces-kernel` `main`
       with NDK Clang `r416183b` + GCC 4.9 (or reuse the kernel repo's working
       `.github/workflows/build.yml`), package `Image.gz-dtb` into
       `AnyKernel3-guacamole.zip` + build `ndk-boot.img`, and upload artifacts
-      with `SHA256SUMS`. No local kernel compilation.
+      with `SHA256SUMS`. No local kernel compilation. Added
+      `.github/workflows/build-kernel.yml`; first GitHub run not done yet.
 - [ ] `[remote]` Decide: use release v1.0 kernel as-is, or trigger the GitHub
       Actions workflow to rebuild latest `main` (June 10 commits add extra
       DroidSpaces flags) and publish a new `v1.1` release with the CI artifacts.
@@ -88,8 +89,10 @@ Tags: `[phone]` needs device connected; `[remote]` can be done without phone; `[
       the clean wipe/reset step; NOT the LOS 17.1 firmware base.
 - [x] `[remote]` **No GApps** (user decision, 2026-12-25) — clean LineageOS 17.1,
       do not install MindTheGapps/OpenGApps; sideload GameHub APK separately.
-- [ ] `[remote]` Write **ONE headless orchestrator script** (`guacamole.sh`) at
-      repo root as the single entry point for all phases:
+- [~] `[remote]` Write **ONE headless orchestrator script** (`guacamole.sh`) at
+      repo root as the single entry point for all phases: initial version written
+      2026-12-25; `bash -n` + `--dry-run all` pass; device tests and full
+      provision automation pending.
       - detects device mode automatically (adb / fastboot / recovery / EDL)
       - subcommands/steps: `stage`, `build-kernel` (triggers GitHub Actions,
         waits, downloads + hashes artifacts), `backup`, `flash-oos9`,
@@ -101,36 +104,47 @@ Tags: `[phone]` needs device connected; `[remote]` can be done without phone; `[
       - non-interactive from laptop; no touchscreen/on-device input required
       - secrets (Tailscale auth key, Wi-Fi credentials) from env/args only,
         never written to git
-- [ ] `[remote]` Script step `stage`: download/verify OOS 9 zip, LOS 17.1
+- [~] `[remote]` Script step `stage`: download/verify OOS 9 zip, LOS 17.1
       ROM/recovery, kernel/Magisk/vbmeta, OOS 10 firmware, GameHub APK; generate
-      and verify `~/guacamole-work/SHA256SUMS`.
-- [ ] `[remote]` Script step `backup`: pull current `boot_a/b`, `dtbo_a/b`,
+      and verify `~/guacamole-work/SHA256SUMS`. Implemented in `guacamole.sh`;
+      run on laptop with real artifacts to populate/verify the manifest.
+- [~] `[remote]` Script step `backup`: pull current `boot_a/b`, `dtbo_a/b`,
       `vbmeta_a/b`, GPT/partition table and props (slot, unlock, battery) via
-      fastboot/EDL; store blobs outside git with hash manifest.
-- [ ] `[remote]` Script step `flash-oos9`: extract OPS automatically
+      fastboot/EDL; store blobs outside git with hash manifest. Implemented
+      (adb root dd / EDL read / fastboot props); device test pending.
+- [~] `[remote]` Script step `flash-oos9`: extract OPS automatically
       (`opscrypto.py decrypt`), use verified OOS 9 firehose programmer
       (`~/pmedl-work/oos9-loader/prog_firehose_ddr.elf`), flash both slots via
       EDL, skip `frp`, `devinfo`, `sec`, `ssd`, `keystore`, `misc`; wipe
-      userdata only after confirmation.
-- [ ] `[remote]` Script step `flash-oos10`: fastboot flash the full OOS 10.3.5
+      userdata only after confirmation. Implemented; device test pending.
+- [~] `[remote]` Script step `flash-oos10`: fastboot flash the full OOS 10.3.5
       image set from `~/external/home-backup/root-firmware/` to both slots, wipe
       userdata/metadata for the clean Android 10 base after confirmation.
-- [ ] `[remote]` Script step `flash-lineage`: flash LOS 17.1 recovery, boot into
+      Implemented; device test pending.
+- [~] `[remote]` Script step `flash-lineage`: flash LOS 17.1 recovery, boot into
       recovery without screen touches, format data, `adb sideload` the ROM,
-      wait for `sys.boot_completed=1`.
-- [ ] `[remote]` Script step `kernel-magisk`: install kernel via AnyKernel3 in
+      wait for `sys.boot_completed=1`. Implemented with `fastboot -w` +
+      `adb reboot sideload` attempt and optional `RECOVERY_SIDELOAD_HOOK`;
+      device test pending.
+- [~] `[remote]` Script step `kernel-magisk`: install kernel via AnyKernel3 in
       recovery or flash boot to both slots, `--disable-verity
       --disable-verification` vbmeta, install Magisk, verify boot + config +
-      hardware; rollback path on bootloop.
-- [ ] `[remote]` Script step `provision`: headless post-boot setup over ADB/SSH
+      hardware; rollback path on bootloop. Implemented with local Magisk
+      `boot_patch.sh` patching of `ndk-boot.img` + fastboot flash + rollback;
+      device test pending.
+- [~] `[remote]` Script step `provision`: headless post-boot setup over ADB/SSH
       (wireless ADB, scrcpy helper, DroidSpaces + Debian 13 rootfs, Tailscale,
       SSH keys, base tools, Navidrome/Jellyfin/code-server/AdGuard Home as
-      chosen, GameHub APK sideload).
-- [ ] `[remote]` Script step `verify`: collect `getprop`, `uname -a`, kernel
+      chosen, GameHub APK sideload). Partial: wireless ADB + optional
+      `DROIDSPACES_APK` install + `PROVISION_HOOK`; container/services still
+      need implementation.
+- [~] `[remote]` Script step `verify`: collect `getprop`, `uname -a`, kernel
       config flags, dmesg/logcat, service/health checks; write `STATUS.md` and
-      hashes into repo.
-- [ ] `[remote]` Test script without phone: `bash -n`, ShellCheck if available,
-      full `--dry-run` walkthrough, checksum/manifest verification.
+      hashes into repo. Implemented; device test pending.
+- [~] `[remote]` Test script without phone: `bash -n`, ShellCheck if available,
+      full `--dry-run` walkthrough, checksum/manifest verification. `bash -n`
+      and `--dry-run all` pass; ShellCheck not installed; real-artifact
+      manifest/stage verification pending on laptop.
 
 ### Phase 1 acceptance
 - `lineage-17.1` ROM, matching recovery, custom kernel, Magisk, OOS 9 reset
