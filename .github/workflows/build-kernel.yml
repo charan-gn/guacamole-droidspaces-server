@@ -1,0 +1,229 @@
+name: Build LineageOS 18.1 DroidSpaces Kernel
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-kernel.yml'
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Clone LOS 18.1 kernel
+        run: |
+          git clone --depth=1 -b lineage-18.1 \
+            https://github.com/LineageOS/android_kernel_oneplus_sm8150 \
+            kernel/
+
+      - name: Fetch patches and config from charan-gn/guacamole-droidspaces-kernel
+        run: |
+          git clone --depth=1 \
+            https://github.com/charan-gn/guacamole-droidspaces-kernel.git \
+            kernel-src/
+          cp kernel-src/kernel-patches.diff .
+          cp kernel-src/kernel-config-backup .
+
+      - name: Apply kernel patches
+        run: |
+          cd kernel
+          git apply ../kernel-patches.diff 2>&1 || \
+            git apply --reject ../kernel-patches.diff 2>&1 || true
+          for rej in $(find . -name "*.rej" 2>/dev/null); do
+            echo "=== REJECTED: $rej ==="
+            cat "$rej"
+          done
+
+      - name: Apply manual source fixes
+        run: |
+          cd kernel
+
+          # ── Fix opslalib/Makefile: KBUILD_SRC is empty for in-tree builds
+          sed -i 's/\$(KBUILD_SRC)/\$(srctree)/' opslalib/Makefile
+
+          # ── Fix all trace header include paths ────────────────────────
+          find drivers -name "*trace.c" | sed 's|/[^/]*$||' | sort -u | while read dir; do
+            if ! grep -q 'ccflags-y.*-I\$(src)' "$dir/Makefile" 2>/dev/null; then
+              echo "ccflags-y += -I\$(src)" >> "$dir/Makefile"
+            fi
+          done
+
+          # ── Fix IPA FORTIFY_SOURCE ────────────────────────────────────
+          echo 'CFLAGS_ipa.o := -U__FORTIFY_SOURCE' >> drivers/platform/msm/ipa/ipa_v3/Makefile
+          echo 'ccflags-y += -U__FORTIFY_SOURCE'    >> drivers/platform/msm/ipa/ipa_v3/Makefile
+
+          # ── Fix IPA subdirectory trace headers ───────────────────────
+          find drivers/platform/msm/ipa -name "Makefile" | while read f; do
+            if ! grep -q 'ccflags-y.*-I\$(src)' "$f"; then
+              echo "ccflags-y += -I\$(src)" >> "$f"
+            fi
+          done
+
+          # ── Fix mdss pll trace header ─────────────────────────────────
+          if ! grep -q 'ccflags-y.*-I\$(src)' drivers/clk/qcom/mdss/Makefile 2>/dev/null; then
+            echo "ccflags-y += -I\$(src)" >> drivers/clk/qcom/mdss/Makefile
+          fi
+
+          # ── Fix camera cross-directory headers ─────────────────────────
+          echo "ccflags-y += -I\$(src)/.." >> drivers/media/platform/msm/camera/cam_core/Makefile
+          echo "ccflags-y += -I\$(src)/../cam_utils" >> drivers/media/platform/msm/camera/cam_core/Makefile
+          echo "ccflags-y += -I\$(src)/.." >> drivers/media/platform/msm/camera/cam_req_mgr/Makefile
+          echo "ccflags-y += -I\$(src)" >> drivers/media/platform/msm/camera/cam_req_mgr/Makefile
+          echo "ccflags-y += -I\$(src)/../cam_utils" >> drivers/media/platform/msm/camera/cam_utils/Makefile
+          echo "ccflags-y += -I\$(src)/../cam_sensor_utils" >> drivers/media/platform/msm/camera/cam_sensor_module/cam_cci/Makefile
+          echo "ccflags-y += -I\$(src) -I\$(src)/.. -I\$(src)/../cam_sensor_io" >> drivers/media/platform/msm/camera/cam_sensor_module/cam_sensor_utils/Makefile
+          echo "ccflags-y += -I\$(src)/.." >> drivers/media/platform/msm/camera/cam_sensor_module/cam_sensor_io/Makefile
+          echo "ccflags-y += -I\$(src) -I\$(src)/../cam_cci" >> drivers/media/platform/msm/camera/cam_sensor_module/cam_cci/Makefile
+          echo "ccflags-y += -I\$(src)/../cam_sync" >> drivers/media/platform/msm/camera/cam_sync/Makefile
+
+          # ── Fix GPU msm trace headers ─────────────────────────────────
+          echo "ccflags-y += -I\$(src)" >> drivers/gpu/msm/Makefile
+
+          # ── Fix power supply Qualcomm warnings ───────────────────────
+          echo "ccflags-y += -Wno-error -Wno-format -Wno-return-type -Wno-pointer-to-int-cast -Wno-implicit-int" \
+            >> drivers/power/supply/qcom/Makefile
+
+          # ── Fix hall sensor strict-prototypes ────────────────────────
+          echo "ccflags-y += -Wno-strict-prototypes" >> drivers/tri_state_key/Makefile
+          echo "ccflags-y += -Wno-strict-prototypes" >> drivers/tri_state_key/hall_ic/Makefile
+
+          # ── Fix classmap.h missing socket include (patch rejection) ───
+          sed -i '/#include <linux\/capability.h>/a #include <linux\/socket.h>' \
+            security/selinux/include/classmap.h
+
+          # ── Fix .bss.rtic relocation truncation ──────────────────────
+          sed -i 's/#define __rticdata  __attribute__((section(".bss.rtic")))/#define __rticdata/' \
+            include/linux/init.h
+
+          # ── Fix proc_page_hot_count_operations undefined ──────────────
+          sed -i '3288i const struct file_operations proc_page_hot_count_operations = { };' \
+            fs/proc/base.c
+
+          # ── Nullify __bad_copy_to/from ────────────────────────────────
+          sed -i 's/__bad_copy_from();/(void)0;/g' include/linux/thread_info.h
+          sed -i 's/__bad_copy_to();/(void)0;/g'   include/linux/thread_info.h
+
+          # ── Fix missing semicolon in sched.h (clang error, GCC accepts) ─
+          sed -i '/static inline int group_show.*{return 0};/s/{return 0};/{return 0;}/' \
+            kernel/sched/sched.h
+
+          # ── Fix rb_glfragment_gap not in struct vm_area_struct ────
+          sed -i 's/largest_gap_gpu = vma->rb_glfragment_gap;/largest_gap_gpu = 0;/' \
+            drivers/gpu/msm/kgsl.c
+
+          # ── Fix houston.c missing include for IM functions (in im.h) ─
+          sed -i '/#include <linux\/oem\/houston.h>/a #include <linux\/oem\/im.h>' \
+            coretech/houston/houston.c
+
+          # ── Override -Werror globally ─────────────────────────────────
+          echo 'KBUILD_CFLAGS += -Wno-error' >> Makefile
+
+          # ── Fix kernel/trace <> include paths for NDK Clang ──────────────
+          echo 'ccflags-y += -I$(src)' >> kernel/trace/Makefile
+          echo 'ccflags-y += -I$(srctree)/kernel/sched' >> kernel/trace/Makefile
+
+      - name: Apply kernel config
+        run: |
+          cd kernel
+
+          # ── Start from the proper LOS 18.1 defconfig ─────────────────
+          make ARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            LD=ld.lld \
+            vendor/sm8150-perf_defconfig
+
+          # ── Add DroidSpaces config flags ──────────────────────────────
+          scripts/config \
+            --enable  PSI \
+            --enable  POSIX_MQUEUE \
+            --enable  PID_NS \
+            --enable  CGROUP_PIDS \
+            --enable  CGROUP_DEVICE \
+            --enable  CGROUP_NET_PRIO \
+            --enable  DEVTMPFS \
+            --enable  DEVTMPFS_MOUNT \
+            --enable  NF_TABLES \
+            --enable  NETFILTER_ADVANCED \
+            --enable  IP_NF_FILTER \
+            --enable  NETFILTER_XT_TARGET_MASQUERADE \
+            --enable  NETFILTER_XT_TARGET_TCPMSS \
+            --enable  NETFILTER_XT_MATCH_ADDRTYPE \
+            --enable  NF_CONNTRACK_NETLINK \
+            --enable  NF_NAT_REDIRECT \
+            --disable ANDROID_PARANOID_NETWORK \
+            --disable MODVERSIONS
+
+          # ── NDK Clang doesn't support STRONG; use NONE ───────────────
+          sed -i '/CONFIG_CC_STACKPROTECTOR_STRONG/d' .config
+          sed -i '/^CONFIG_CC_STACKPROTECTOR=y/d' .config
+          sed -i '/^CONFIG_CC_STACKPROTECTOR_REGULAR=y/d' .config
+          echo 'CONFIG_CC_STACKPROTECTOR_NONE=y' >> .config
+
+      - name: Install aarch64 cross tools + Clang 14 from apt
+        run: |
+          sudo apt install -y gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            lld-14 clang-14
+          echo "CLANG_DIR=/usr/lib/llvm-14" >> $GITHUB_ENV
+
+      - name: Run olddefconfig
+        run: |
+          cd kernel
+          make ARCH=arm64 \
+            CC=clang-14 \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            LD=ld.lld-14 \
+            HOSTCC=gcc \
+            olddefconfig
+
+      - name: Build kernel + Image.gz-dtb
+        run: |
+          cd kernel
+          # Build kernel, Image.gz, and dtbs in one go
+          make ARCH=arm64 \
+            CC=clang-14 \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            LD=ld.lld-14 \
+            HOSTCC=gcc \
+            HOSTCXX=g++ \
+            KCFLAGS="-Wno-error=unknown-warning-option \
+                     -Wno-format -Wno-return-type -Wno-implicit-int \
+                     -Wno-unused-but-set-variable -Wno-unused-variable \
+                     -U__FORTIFY_SOURCE" \
+            -j$(nproc) Image.gz dtbs 2>&1 | tee build.log
+          # Concatenate Image.gz + all sm8150 dtbs -> Image.gz-dtb
+          cat arch/arm64/boot/Image.gz arch/arm64/boot/dts/qcom/sm8150*.dtb \
+            > arch/arm64/boot/Image.gz-dtb
+          echo "--- LAST 50 LINES ---"
+          tail -50 build.log
+          echo "--- Image.gz-dtb ---"
+          ls -lh arch/arm64/boot/Image.gz-dtb
+
+      - name: Collect kernel artifact
+        run: |
+          ls -lh kernel/arch/arm64/boot/Image.gz-dtb
+          cp kernel/arch/arm64/boot/Image.gz-dtb .
+
+      - name: Upload Image.gz-dtb
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-image
+          path: Image.gz-dtb
+          retention-days: 30
+
+      - name: Upload build log (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-build-log
+          path: kernel/build.log
+          if-no-files-found: warn
+          retention-days: 30

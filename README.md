@@ -25,11 +25,44 @@ Actions**, never locally.
 3. Keep it headless-friendly: control via ADB/fastboot/SSH/Tailscale; external
    USB-C display + keyboard/mouse is a fallback, not a requirement.
 
-## Chosen path (easiest first)
+## New plan (2026-12-26) — LineageOS 18.1 online kernel build first
 
-**Primary: clean OOS 9 reset -> OOS 10.3.x firmware -> LineageOS 17.1 (Android 10)
-+ custom kernel release + Magisk v30.7 + DroidSpaces + GameHub; no GApps;
-Tailscale for remote access; one headless script; GitHub Actions for compiling.**
+This is the active plan and supersedes the earlier LineageOS 17.1 path.
+
+- **Kernel build source (kernel only):**
+  <https://github.com/charan-gn/guacamole-droidspaces-rom>
+  - Use this repo **only for the custom LineageOS 18.1 DroidSpaces kernel**
+    via its `2-build-kernel.yml` GitHub Actions workflow.
+  - Ignore/do not use its PickleHik3 launcher or full-ROM build workflow.
+  - Target ROM base: **LineageOS 18.1 (Android 11)** for `guacamole` with
+    that custom kernel.
+- **Clean reset / headless flashing tool:**
+  <https://github.com/charan-gn/ultimate-unbrick-tool>
+  - Start by using `ultimate-unbrick-tool` to flash **OOS 9** onto the
+    OnePlus 7 Pro (`guacamole`) **without a display**, with the bootloader
+    **unlocked** (and keep it unlocked).
+  - Then flash the necessary base/firmware files to install **LineageOS
+    18.1** on top, along with a **custom recovery** and the custom kernel.
+  - Respect the never-touch list (`frp`, `devinfo`, `sec`, `ssd`, `keystore`,
+    `misc`); never re-lock the bootloader.
+- **Do the online build part first:** run the kernel build on GitHub Actions
+  in `guacamole-droidspaces-rom` and download/verify the kernel artifact. Do
+  not flash or wipe the phone yet.
+- Custom recovery note: LineageOS 18.1 `guacamole` uses recovery-as-boot
+  (`BOARD_USES_RECOVERY_AS_BOOT := true`).
+
+## Chosen path (prior LOS 17.1 plan — superseded 2026-12-26)
+
+**Previous primary: clean OOS 9 reset -> OOS 10.3.x firmware -> LineageOS 17.1
+(Android 10) + custom kernel release + Magisk v30.7 + DroidSpaces + GameHub;
+no GApps; Tailscale for remote access; one headless script; GitHub Actions for
+compiling.**
+
+New active direction (2026-12-26): clean OOS 9 reset via
+`ultimate-unbrick-tool` -> required firmware/base files + custom recovery ->
+**LineageOS 18.1** with the custom kernel from `guacamole-droidspaces-rom`
+(kernel workflow only; no PickleHik3/ROM build from that repo), starting with
+the **online kernel build** before any phone flashing.
 
 User decisions (2026-12-25):
 - Wipe everything currently on the phone for the clean rebuild.
