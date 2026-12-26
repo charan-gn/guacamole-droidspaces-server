@@ -13,8 +13,10 @@ Actions**, never locally.
 
 ## Goal
 
-1. Boot LineageOS on the OnePlus 7 Pro with the custom DroidSpaces kernel from
-   [`charan-gn/guacamole-droidspaces-kernel`](https://github.com/charan-gn/guacamole-droidspaces-kernel).
+1. Boot **LineageOS 18.1** on the OnePlus 7 Pro with the custom DroidSpaces
+   kernel built from the kernel-only workflow in
+   [`charan-gn/guacamole-droidspaces-rom`](https://github.com/charan-gn/guacamole-droidspaces-rom)
+   (or its mirror in this repo, `.github/workflows/build-kernel.yml`).
 2. Turn it into a headless home server + coding workstation:
    - music server (Navidrome)
    - movie server (Jellyfin)
@@ -32,8 +34,8 @@ This is the active plan and supersedes the earlier LineageOS 17.1 path.
 - **Kernel build source (kernel only):**
   <https://github.com/charan-gn/guacamole-droidspaces-rom>
   - Use this repo **only for the custom LineageOS 18.1 DroidSpaces kernel**
-    via its `2-build-kernel.yml` GitHub Actions workflow.
-  - Ignore/do not use its PickleHik3 launcher or full-ROM build workflow.
+    (its `2-build-kernel.yml` workflow).
+  - Forget PickleHik3 entirely; do not use the launcher or full-ROM build.
   - Target ROM base: **LineageOS 18.1 (Android 11)** for `guacamole` with
     that custom kernel.
 - **Clean reset / headless flashing tool:**
@@ -45,9 +47,11 @@ This is the active plan and supersedes the earlier LineageOS 17.1 path.
     18.1** on top, along with a **custom recovery** and the custom kernel.
   - Respect the never-touch list (`frp`, `devinfo`, `sec`, `ssd`, `keystore`,
     `misc`); never re-lock the bootloader.
-- **Do the online build part first:** run the kernel build on GitHub Actions
-  in `guacamole-droidspaces-rom` and download/verify the kernel artifact. Do
-  not flash or wipe the phone yet.
+- **Do the online build part first:** run the LineageOS 18.1 kernel build on
+  GitHub Actions (mirrored in this repo at `.github/workflows/build-kernel.yml`
+  from `guacamole-droidspaces-rom`'s `2-build-kernel.yml`) and
+  download/verify the `Image.gz-dtb` artifact. Do not flash or wipe the phone
+  yet.
 - Custom recovery note: LineageOS 18.1 `guacamole` uses recovery-as-boot
   (`BOARD_USES_RECOVERY_AS_BOOT := true`).
 
@@ -93,13 +97,14 @@ The clean path is therefore:
 
 | Option | Status | Why |
 |---|---|---|
-| **Clean OOS 9.5.3 -> OOS 10.3.x -> LOS 17.1 + `guacamole-droidspaces-kernel` + GameHub** | **Primary** | Matches user's clean-slate request, LOS 17.1's Android 10 firmware requirement, and GameHub choice; kernel release `v1.0` has prebuilt AnyKernel3 |
-| LOS 18.1 + `guacamole-droidspaces-rom` | Fallback | ROM workflow last failed; earlier 17.1 kernel on 18.1 hung at boot animation (missing Android 11 kernel features) |
+| **Clean OOS 9 reset (`ultimate-unbrick-tool`) -> firmware/base + custom recovery -> LOS 18.1 + custom DroidSpaces kernel (`guacamole-droidspaces-rom` kernel workflow)** | **Primary (new plan 2026-12-26)** | User chose LineageOS 18.1 and `guacamole-droidspaces-rom` for the kernel only; PickleHik3 and the old LOS 17.1 path are dropped |
+| LOS 18.1 + PickleHik3 + full-ROM build from `guacamole-droidspaces-rom` | **Dropped** | User said to forget PickleHik3 and use that repo only for the kernel |
+| Clean OOS 9.5.3 -> OOS 10.3.x -> LOS 17.1 + `guacamole-droidspaces-kernel` | **Superseded** | Previous plan before the 2026-12-26 switch to LineageOS 18.1 |
 | ArmadaOS port | **Dropped** | User decided to keep LineageOS 17.1 and use GameHub instead (2026-12-25) |
 | Renegade UEFI + mainline Linux | Experimental | UEFI image exists for guacamole, but needs separate Linux rootfs/headless boot work; do only after Android stack is stable |
 | SteamOS ARM / Zaviya | Not supported | Zaviya supports SM8250/SM8550/SM8650/SM8750 handhelds, not SM8150/OnePlus 7 Pro |
 
-## Current status (2026-12-25)
+## Current status (2026-12-26)
 
 - Device: OnePlus 7 Pro (`guacamole`, GM1911/1917, SM8150), bootloader unlocked.
 - Display: broken/no usable screen. Primary control is headless via USB
@@ -107,22 +112,21 @@ The clean path is therefore:
   keyboard/mouse is optional fallback only.
 - USB: **not connected** at last check (no adb/fastboot/EDL device visible).
 - Nothing flashed in this phase (phone not connected).
-- Initial single headless script `guacamole.sh` added at repo root: steps
-  `stage`, `build-kernel`, `backup`, `flash-oos9`, `flash-oos10`,
+- **New plan active:** LineageOS 18.1 + custom DroidSpaces kernel built
+  online from the `guacamole-droidspaces-rom` kernel workflow; reset tool is
+  `ultimate-unbrick-tool` (OOS 9 first, headless, bootloader stays unlocked).
+- **Online build:** `.github/workflows/build-kernel.yml` added to this repo
+  (from `guacamole-droidspaces-rom`'s `2-build-kernel.yml`) and triggered via
+  push; it compiles the LineageOS 18.1 kernel and uploads `Image.gz-dtb`.
+  Online build only — no phone flashing.
+- Prior initial headless script `guacamole.sh` remains from the superseded
+  LOS 17.1 plan: steps `stage`, `backup`, `flash-oos9`, `flash-oos10`,
   `flash-lineage`, `kernel-magisk`, `verify`, `provision`, `gamehub`, `all`,
-  plus `detect`. `bash -n` and full `--dry-run all` pass without a phone.
-  `provision` currently automates wireless ADB + optional DroidSpaces APK
-  install and expects `PROVISION_HOOK` for the Debian 13 rootfs, Tailscale,
-  SSH, and server services until Phase 4-5 work is done; all device-side flash
-  steps still need real-phone testing.
-- GitHub Actions kernel workflow added at `.github/workflows/build-kernel.yml`:
-  compiles the kernel repo ref with NDK Clang r416183b + GCC 4.9, repacks
-  `AnyKernel3-guacamole.zip` and `ndk-boot.img`, writes `SHA256SUMS`, and
-  uploads the `guacamole-kernel` artifact for `./guacamole.sh build-kernel` to
-  download. Not yet run from GitHub.
+  plus `detect`. `provision` is still partial; device-side steps still need
+  real-phone testing and the script has not been retargeted to LOS 18.1 yet.
 - Clean OOS 9.5.3 global package and official LineageOS 17.1 `20210214`
-  ROM/recovery are being staged under `~/guacamole-work/` (SHA256 manifest once
-  downloads complete).
+  ROM/recovery were being staged under `~/guacamole-work/` for the superseded
+  plan (SHA256 manifest once downloads complete).
 - OOS 10.3.5 fastboot base is already local at
   `~/external/home-backup/root-firmware/` (Android 10, OOS `10.3.5.GM21AA`, build P.29).
 - OOS 9.5.4 EU RAR at `~/pmedl-work/guacamole_21_E.08_190515.rar` is
@@ -136,9 +140,12 @@ The clean path is therefore:
   - `GUIDE.md` documents NDK Clang `r416183b` + GCC 4.9 requirement
   - Later `main` commits add extra DroidSpaces flags (DEVTMPFS, ADDRTYPE,
     CGROUP/PIDS, BRIDGE_NETFILTER, no stack protector)
-- ROM build repo: <https://github.com/charan-gn/guacamole-droidspaces-rom>
-  - LOS 18.1 custom build + PickleHik3 + DroidSpaces; last ROM workflow failed
-  - Kernel workflow succeeded after PSI/PID_NS/defconfig fixes; fallback reference
+- Kernel/ROM repo: <https://github.com/charan-gn/guacamole-droidspaces-rom>
+  - **Active use: kernel only** — its `2-build-kernel.yml` builds the
+    LineageOS 18.1 kernel and uploads `Image.gz-dtb`.
+  - PickleHik3 and the full-ROM workflow are dropped; do not use them.
+  - Kernel build succeeded after PSI/PID_NS/defconfig fixes; `Image.gz-dtb`
+    is the kernel artifact to use with LineageOS 18.1.
 - DroidSpaces: <https://github.com/charan-gn/Droidspaces-OSS>
 - EDL tool: <https://github.com/charan-gn/ultimate-unbrick-tool>
 - Renegade UEFI: <https://github.com/edk2-porting/edk2-msm> release `2301.1`
